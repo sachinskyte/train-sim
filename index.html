@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bangalore-Mysore Train Simulation</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f5f5f5;
+        }
+        
+        #map {
+            height: 100vh;
+            width: 100%;
+        }
+        
+        .control-panel {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            z-index: 1000;
+            min-width: 250px;
+        }
+        
+        .control-group {
+            margin-bottom: 15px;
+        }
+        
+        .control-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 500;
+            color: #333;
+        }
+        
+        .speed-slider {
+            width: 100%;
+            margin-bottom: 10px;
+        }
+        
+        .control-buttons {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        
+        .btn {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+        
+        .btn-primary {
+            background-color: #007bff;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background-color: #0056b3;
+        }
+        
+        .btn-secondary {
+            background-color: #6c757d;
+            color: white;
+        }
+        
+        .btn-secondary:hover {
+            background-color: #545b62;
+        }
+        
+        .btn-success {
+            background-color: #28a745;
+            color: white;
+        }
+        
+        .btn-success:hover {
+            background-color: #1e7e34;
+        }
+        
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        
+        .status-info {
+            margin-top: 10px;
+            padding: 8px;
+            background-color: #f8f9fa;
+            border-radius: 4px;
+            font-size: 12px;
+            color: #666;
+        }
+        
+        .train-icon {
+            background-color: #ff6b35;
+            border: 2px solid white;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+        
+        .station-icon {
+            background-color: #28a745;
+            border: 2px solid white;
+            border-radius: 50%;
+            width: 12px;
+            height: 12px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+        }
+        
+        .train-icon-custom {
+            background: transparent !important;
+            border: none !important;
+        }
+        
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            z-index: 1001;
+        }
+    </style>
+</head>
+<body>
+    <!-- Loading indicator -->
+    <div id="loading" class="loading">
+        <div>Loading train simulation...</div>
+    </div>
+    
+    <!-- Control Panel -->
+    <div class="control-panel">
+        <h3 style="margin-top: 0; color: #333;">Train Controls</h3>
+        
+        <div class="control-group">
+            <label for="speedSlider">Speed: <span id="speedValue">50</span> km/h</label>
+            <input type="range" id="speedSlider" class="speed-slider" min="10" max="200" value="50">
+        </div>
+        
+        <div class="control-group">
+            <div class="control-buttons">
+                <button id="playBtn" class="btn btn-success">▶ Play</button>
+                <button id="pauseBtn" class="btn btn-secondary" disabled>⏸ Pause</button>
+                <button id="resetBtn" class="btn btn-primary">⏹ Reset</button>
+            </div>
+        </div>
+        
+        <div class="status-info">
+            <div>Status: <span id="status">Ready</span></div>
+            <div>Current Station: <span id="currentStation">-</span></div>
+            <div>Next Station: <span id="nextStation">-</span></div>
+            <div>Progress: <span id="progress">0%</span></div>
+        </div>
+    </div>
+    
+    <!-- Map Container -->
+    <div id="map"></div>
+    
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        // Global variables
+        let map;
+        let trainMarker;
+        let stationsLayer;
+        let tracksLayer;
+        let trainIcon;
+        let trainData = {
+            isPlaying: false,
+            currentPosition: 0,
+            speed: 50, // km/h
+            currentStationIndex: 0,
+            dwellTime: 20000, // 20 seconds in milliseconds
+            isDwelling: false,
+            animationId: null,
+            lastPosition: null
+        };
+        
+        // Sample data - will be replaced with real GeoJSON files
+        const sampleTracks = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "geometry": {
+                        "type": "LineString",
+                        "coordinates": [
+                            [77.5946, 12.9716],  // Bangalore
+                            [77.3, 12.7],        // Mandya
+                            [76.65, 12.3]        // Mysore
+                        ]
+                    },
+                    "properties": {
+                        "name": "Bangalore–Mysore Railway"
+                    }
+                }
+            ]
+        };
+        
+        const sampleStations = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "geometry": { "type": "Point", "coordinates": [77.5946, 12.9716] },
+                    "properties": { "name": "Bangalore City", "id": "bangalore" }
+                },
+                {
+                    "type": "Feature",
+                    "geometry": { "type": "Point", "coordinates": [77.3, 12.7] },
+                    "properties": { "name": "Mandya", "id": "mandya" }
+                },
+                {
+                    "type": "Feature",
+                    "geometry": { "type": "Point", "coordinates": [76.65, 12.3] },
+                    "properties": { "name": "Mysore", "id": "mysore" }
+                }
+            ]
+        };
+        
+        // Initialize the application
+        async function init() {
+            try {
+                // Initialize map with offline tiles
+                map = L.map('map', {
+                    center: [12.5, 77.1], // Centered between Bangalore and Mysore
+                    zoom: 9,
+                    zoomControl: true
+                });
+                
+                // Add tile layer (try offline first, fallback to online)
+                let tileLayer;
+                try {
+                    // Try offline tiles first
+                    tileLayer = L.tileLayer('/tiles/{z}/{x}/{y}.png', {
+                        attribution: 'Offline Map Tiles',
+                        maxZoom: 18
+                    });
+                } catch (error) {
+                    console.log('Offline tiles not available, using online tiles');
+                    // Fallback to online tiles
+                    tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        attribution: '© OpenStreetMap contributors',
+                        maxZoom: 18
+                    });
+                }
+                tileLayer.addTo(map);
+                
+                // Load railway data
+                await loadRailwayData();
+                
+                // Setup event listeners
+                setupEventListeners();
+                
+                // Hide loading indicator
+                document.getElementById('loading').style.display = 'none';
+                
+                console.log('Train simulation initialized successfully');
+                
+            } catch (error) {
+                console.error('Error initializing train simulation:', error);
+                document.getElementById('loading').innerHTML = '<div>Error loading simulation. Check console for details.</div>';
+            }
+        }
+        
+        // Load railway data (tracks and stations)
+        async function loadRailwayData() {
+            try {
+                // Try to load real GeoJSON files first, fallback to sample data
+                let tracksData, stationsData;
+                
+                try {
+                    const tracksResponse = await fetch('bangalore_mysore_tracks.geojson');
+                    tracksData = await tracksResponse.json();
+                    console.log('Loaded real tracks data');
+                } catch (error) {
+                    console.log('Using sample tracks data');
+                    tracksData = sampleTracks;
+                }
+                
+                try {
+                    const stationsResponse = await fetch('bangalore_mysore_stations.geojson');
+                    stationsData = await stationsResponse.json();
+                    console.log('Loaded real stations data');
+                } catch (error) {
+                    console.log('Using sample stations data');
+                    stationsData = sampleStations;
+                }
+                
+                // Add tracks to map
+                tracksLayer = L.geoJSON(tracksData, {
+                    style: {
+                        color: '#0066cc',
+                        weight: 4,
+                        opacity: 0.8
+                    }
+                }).addTo(map);
+                
+                // Add stations to map
+                stationsLayer = L.geoJSON(stationsData, {
+                    pointToLayer: function(feature, latlng) {
+                        return L.circleMarker(latlng, {
+                            radius: 12,
+                            fillColor: '#28a745',
+                            color: 'white',
+                            weight: 3,
+                            opacity: 1,
+                            fillOpacity: 0.9
+                        });
+                    },
+                    onEachFeature: function(feature, layer) {
+                        layer.bindPopup(`<b>${feature.properties.name}</b><br>Station Code: ${feature.properties.station_code || 'N/A'}`);
+                    }
+                }).addTo(map);
+                
+                // Initialize train marker at first station
+                const firstStation = stationsData.features[0];
+                const startCoords = firstStation.geometry.coordinates;
+                
+                // Create custom train arrow icon
+                trainIcon = L.divIcon({
+                    html: '<div style="transform: rotate(0deg); font-size: 20px; color: #ff6b35;">🚂</div>',
+                    iconSize: [20, 20],
+                    iconAnchor: [10, 10],
+                    className: 'train-icon-custom'
+                });
+                
+                trainMarker = L.marker([startCoords[1], startCoords[0]], {
+                    icon: trainIcon
+                }).addTo(map);
+                
+                // Update status
+                updateStatus();
+                
+            } catch (error) {
+                console.error('Error loading railway data:', error);
+                throw error;
+            }
+        }
+        
+        // Setup event listeners for controls
+        function setupEventListeners() {
+            const speedSlider = document.getElementById('speedSlider');
+            const playBtn = document.getElementById('playBtn');
+            const pauseBtn = document.getElementById('pauseBtn');
+            const resetBtn = document.getElementById('resetBtn');
+            
+            // Speed slider
+            speedSlider.addEventListener('input', function() {
+                trainData.speed = parseInt(this.value);
+                document.getElementById('speedValue').textContent = trainData.speed;
+            });
+            
+            // Play button
+            playBtn.addEventListener('click', function() {
+                if (!trainData.isPlaying) {
+                    startTrain();
+                }
+            });
+            
+            // Pause button
+            pauseBtn.addEventListener('click', function() {
+                if (trainData.isPlaying) {
+                    pauseTrain();
+                }
+            });
+            
+            // Reset button
+            resetBtn.addEventListener('click', function() {
+                resetTrain();
+            });
+        }
+        
+        // Start train animation
+        function startTrain() {
+            trainData.isPlaying = true;
+            document.getElementById('playBtn').disabled = true;
+            document.getElementById('pauseBtn').disabled = false;
+            document.getElementById('status').textContent = 'Running';
+            
+            animateTrain();
+        }
+        
+        // Pause train animation
+        function pauseTrain() {
+            trainData.isPlaying = false;
+            document.getElementById('playBtn').disabled = false;
+            document.getElementById('pauseBtn').disabled = true;
+            document.getElementById('status').textContent = 'Paused';
+            
+            if (trainData.animationId) {
+                cancelAnimationFrame(trainData.animationId);
+                trainData.animationId = null;
+            }
+        }
+        
+        // Reset train to starting position
+        function resetTrain() {
+            pauseTrain();
+            
+            trainData.currentPosition = 0;
+            trainData.currentStationIndex = 0;
+            trainData.isDwelling = false;
+            trainData.lastPosition = null;
+            
+            // Move train back to first station
+            const firstStation = sampleStations.features[0];
+            const startCoords = firstStation.geometry.coordinates;
+            trainMarker.setLatLng([startCoords[1], startCoords[0]]);
+            
+            // Reset train icon rotation
+            const iconElement = trainMarker.getElement();
+            if (iconElement) {
+                const trainDiv = iconElement.querySelector('div');
+                if (trainDiv) {
+                    trainDiv.style.transform = 'rotate(0deg)';
+                }
+            }
+            
+            updateStatus();
+            document.getElementById('status').textContent = 'Ready';
+        }
+        
+        // Rotate train icon based on movement direction
+        function rotateTrainIcon(newPosition) {
+            if (trainData.lastPosition) {
+                const dx = newPosition[0] - trainData.lastPosition[0];
+                const dy = newPosition[1] - trainData.lastPosition[1];
+                const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+                
+                // Update the train icon rotation
+                const iconElement = trainMarker.getElement();
+                if (iconElement) {
+                    const trainDiv = iconElement.querySelector('div');
+                    if (trainDiv) {
+                        trainDiv.style.transform = `rotate(${angle}deg)`;
+                    }
+                }
+            }
+            trainData.lastPosition = newPosition;
+        }
+        
+        // Main animation loop
+        function animateTrain() {
+            if (!trainData.isPlaying) return;
+            
+            // Get the track coordinates
+            const trackCoords = sampleTracks.features[0].geometry.coordinates;
+            const stations = sampleStations.features;
+            
+            // Calculate progress along the track
+            const totalDistance = calculateTrackDistance(trackCoords);
+            const speedInMetersPerSecond = (trainData.speed * 1000) / 3600; // Convert km/h to m/s
+            const deltaTime = 16; // ~60fps
+            const distanceIncrement = speedInMetersPerSecond * (deltaTime / 1000);
+            
+            trainData.currentPosition += distanceIncrement;
+            
+            // Check if we've reached a station
+            const currentStation = stations[trainData.currentStationIndex];
+            if (currentStation && !trainData.isDwelling) {
+                const stationCoords = currentStation.geometry.coordinates;
+                const distanceToStation = calculateDistanceToPoint(trackCoords, stationCoords, trainData.currentPosition);
+                
+                if (distanceToStation < 100) { // Within 100 meters of station
+                    trainData.isDwelling = true;
+                    document.getElementById('status').textContent = `Dwelling at ${currentStation.properties.name}`;
+                    
+                    // Start dwell timer
+                    setTimeout(() => {
+                        trainData.isDwelling = false;
+                        trainData.currentStationIndex++;
+                        
+                        if (trainData.currentStationIndex >= stations.length) {
+                            // Reached end of line
+                            pauseTrain();
+                            document.getElementById('status').textContent = 'Journey Complete';
+                            return;
+                        }
+                        
+                        document.getElementById('status').textContent = 'Running';
+                    }, trainData.dwellTime);
+                }
+            }
+            
+            // Update train position
+            if (!trainData.isDwelling && trainData.currentPosition < totalDistance) {
+                const newPosition = getPositionAlongTrack(trackCoords, trainData.currentPosition);
+                trainMarker.setLatLng([newPosition[1], newPosition[0]]);
+                
+                // Rotate train icon based on movement direction
+                rotateTrainIcon(newPosition);
+                
+                updateStatus();
+            }
+            
+            // Continue animation
+            trainData.animationId = requestAnimationFrame(animateTrain);
+        }
+        
+        // Calculate total distance of track
+        function calculateTrackDistance(coordinates) {
+            let totalDistance = 0;
+            for (let i = 1; i < coordinates.length; i++) {
+                totalDistance += calculateDistance(coordinates[i-1], coordinates[i]);
+            }
+            return totalDistance;
+        }
+        
+        // Calculate distance between two points
+        function calculateDistance(point1, point2) {
+            const R = 6371000; // Earth's radius in meters
+            const lat1 = point1[1] * Math.PI / 180;
+            const lat2 = point2[1] * Math.PI / 180;
+            const deltaLat = (point2[1] - point1[1]) * Math.PI / 180;
+            const deltaLon = (point2[0] - point1[0]) * Math.PI / 180;
+            
+            const a = Math.sin(deltaLat/2) * Math.sin(deltaLat/2) +
+                      Math.cos(lat1) * Math.cos(lat2) *
+                      Math.sin(deltaLon/2) * Math.sin(deltaLon/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            
+            return R * c;
+        }
+        
+        // Calculate distance to a specific point along the track
+        function calculateDistanceToPoint(trackCoords, targetPoint, currentPosition) {
+            let accumulatedDistance = 0;
+            
+            for (let i = 1; i < trackCoords.length; i++) {
+                const segmentDistance = calculateDistance(trackCoords[i-1], trackCoords[i]);
+                
+                if (currentPosition <= accumulatedDistance + segmentDistance) {
+                    // Current position is in this segment
+                    const segmentProgress = (currentPosition - accumulatedDistance) / segmentDistance;
+                    const currentLat = trackCoords[i-1][1] + (trackCoords[i][1] - trackCoords[i-1][1]) * segmentProgress;
+                    const currentLon = trackCoords[i-1][0] + (trackCoords[i][0] - trackCoords[i-1][0]) * segmentProgress;
+                    
+                    return calculateDistance([currentLon, currentLat], targetPoint);
+                }
+                
+                accumulatedDistance += segmentDistance;
+            }
+            
+            return Infinity;
+        }
+        
+        // Get position along track based on distance
+        function getPositionAlongTrack(trackCoords, distance) {
+            let accumulatedDistance = 0;
+            
+            for (let i = 1; i < trackCoords.length; i++) {
+                const segmentDistance = calculateDistance(trackCoords[i-1], trackCoords[i]);
+                
+                if (distance <= accumulatedDistance + segmentDistance) {
+                    // Position is in this segment
+                    const segmentProgress = (distance - accumulatedDistance) / segmentDistance;
+                    const lat = trackCoords[i-1][1] + (trackCoords[i][1] - trackCoords[i-1][1]) * segmentProgress;
+                    const lon = trackCoords[i-1][0] + (trackCoords[i][0] - trackCoords[i-1][0]) * segmentProgress;
+                    
+                    return [lon, lat];
+                }
+                
+                accumulatedDistance += segmentDistance;
+            }
+            
+            // Return last point if distance exceeds track length
+            return trackCoords[trackCoords.length - 1];
+        }
+        
+        // Update status information
+        function updateStatus() {
+            const stations = sampleStations.features;
+            const currentStation = stations[trainData.currentStationIndex];
+            const nextStation = stations[trainData.currentStationIndex + 1];
+            
+            document.getElementById('currentStation').textContent = 
+                currentStation ? currentStation.properties.name : '-';
+            document.getElementById('nextStation').textContent = 
+                nextStation ? nextStation.properties.name : '-';
+            
+            // Calculate progress percentage
+            const trackCoords = sampleTracks.features[0].geometry.coordinates;
+            const totalDistance = calculateTrackDistance(trackCoords);
+            const progress = Math.min((trainData.currentPosition / totalDistance) * 100, 100);
+            document.getElementById('progress').textContent = `${Math.round(progress)}%`;
+        }
+        
+        // Future extension hooks (commented for now)
+        
+        /*
+        // MULTI-TRAIN SUPPORT HOOKS
+        class TrainManager {
+            constructor() {
+                this.trains = [];
+                this.maxTrains = 5; // Configurable limit
+            }
+            
+            addTrain(startStation, schedule) {
+                if (this.trains.length < this.maxTrains) {
+                    const train = new Train(startStation, schedule);
+                    this.trains.push(train);
+                    return train;
+                }
+                return null;
+            }
+            
+            removeTrain(trainId) {
+                this.trains = this.trains.filter(train => train.id !== trainId);
+            }
+            
+            updateAllTrains() {
+                this.trains.forEach(train => train.update());
+            }
+        }
+        
+        // SCHEDULING OPTIMIZATION HOOKS
+        class ScheduleOptimizer {
+            constructor() {
+                this.constraints = [];
+                this.objectives = [];
+            }
+            
+            addConstraint(constraint) {
+                this.constraints.push(constraint);
+            }
+            
+            optimize() {
+                // MILP optimization logic would go here
+                // This is a placeholder for future implementation
+                return this.generateOptimalSchedule();
+            }
+            
+            generateOptimalSchedule() {
+                // Placeholder for schedule generation
+                return [];
+            }
+        }
+        
+        // RANDOM DELAY INJECTION HOOKS
+        class DelayManager {
+            constructor() {
+                this.delayPoints = [];
+                this.delayProbabilities = {};
+            }
+            
+            addDelayPoint(coordinates, probability) {
+                this.delayPoints.push({ coordinates, probability });
+            }
+            
+            checkForDelay(trainPosition) {
+                // Check if train is at a delay point
+                // Inject random delay based on probability
+                return Math.random() < this.delayProbabilities[trainPosition] || false;
+            }
+        }
+        */
+        
+        // Initialize the application when page loads
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
